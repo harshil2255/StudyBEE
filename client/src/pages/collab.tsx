@@ -1,0 +1,1569 @@
+import { useState, useEffect, useRef } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { queryClient, apiRequest, getClerkToken } from "@/lib/queryClient";
+import { useAuth } from "@/lib/clerkAuth";
+import { useAuth as useClerkAuth } from "@clerk/clerk-react";
+import { useToast } from "@/hooks/use-toast";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import { Badge } from "@/components/ui/badge";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Separator } from "@/components/ui/separator";
+import { Users, Plus, LogIn, Copy, Clock, Pause, Play, Bell, Volume2, VolumeX, UserX, Eye, EyeOff, Pen, Eraser, Highlighter, Send } from "lucide-react";
+import type { CollabSession, CollabParticipant, User } from "@shared/schema";
+
+interface ParticipantWithUser extends CollabParticipant {
+  user?: User;
+}
+
+interface ChatMessage {
+  id: string;
+  userId: string;
+  userName: string;
+  content: string;
+  createdAt: string | Date;
+}
+
+export default function Collab() {
+  const { user } = useAuth();
+  const { getToken } = useClerkAuth();
+  const { toast } = useToast();
+  const [createDialogOpen, setCreateDialogOpen] = useState(false);
+  const [joinDialogOpen, setJoinDialogOpen] = useState(false);
+  const [sessionTitle, setSessionTitle] = useState("");
+  const [sessionCode, setSessionCode] = useState("");
+  const [activeSession, setActiveSession] = useState<CollabSession | null>(null);
+  const [participants, setParticipants] = useState<ParticipantWithUser[]>([]);
+  const [whiteboardContent, setWhiteboardContent] = useState<any>({ elements: [] });
+  const [isOnBreak, setIsOnBreak] = useState(false);
+  const [breakTimeLeft, setBreakTimeLeft] = useState(0);
+  const [tabSwitchCount, setTabSwitchCount] = useState(0);
+  const wsRef = useRef<WebSocket | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const whiteboardContentRef = useRef<any>({ elements: [] });
+  const lastWsSendRef = useRef<number>(0);
+  const currentStrokeRef = useRef<{ tool: string; color: string; size: number; points: { x: number; y: number }[] } | null>(null);
+  const [isDrawing, setIsDrawing] = useState(false);
+  const [boardTheme, setBoardTheme] = useState<"dark" | "light">("dark");
+  const [drawColor, setDrawColor] = useState("#ffffff");
+  const [drawTool, setDrawTool] = useState<"pen" | "eraser" | "highlighter">("pen");
+  const [drawSize, setDrawSize] = useState<number>(3);
+  const autoSaveTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [chatInput, setChatInput] = useState("");
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
+  const [isAllMuted, setIsAllMuted] = useState(false);
+  const [connectionStatus, setConnectionStatus] = useState<"connected" | "connecting" | "disconnected">("disconnected");
+  const heartbeatIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const activeSessionIdRef = useRef<string | null>(null);
+  const originalTitleRef = useRef<string>("");
+  const titleFlashIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const beepIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const isFlashingRef = useRef<boolean>(false);
+
+  
+  const { data: mySessions } = useQuery<CollabSession[]>({
+    queryKey: ["/api/collab/my-sessions"],
+    enabled: !!user && !activeSession,
+  });
+
+  
+  const createSessionMutation = useMutation({
+    mutationFn: async (title: string) => {
+      const token = await getClerkToken();
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      
+      if (token) {
+        headers["Authorization"] = `Bearer ${token}`;
+      }
+      
+      const response = await fetch("/api/collab/sessions", {
+        method: "POST",
+        headers,
+        credentials: "include",
+        body: JSON.stringify({ title }),
+      });
+      if (!response.ok) {
+        throw new Error(await response.text());
+      }
+      return response.json();
+    },
+    onSuccess: async (session: CollabSession) => {
+      setActiveSession(session);
+      setCreateDialogOpen(false);
+      setSessionTitle("");
+      await connectWebSocket(session.id);
+      queryClient.invalidateQueries({ queryKey: ["/api/collab/my-sessions"] });
+      toast({
+        title: "Session Created",
+        description: `Session "${session.title}" created. Share code: ${session.sessionCode}`,
+      });
+    },
+    onError: (error: any) => {
+      toast({
+        title: "Error",
+        description: error.message || "Failed to create session",
+        variant: "destructive",
+      });
+    },
+  });
+
+  
+  const joinSessionMutation = useMutation({
+    mutationFn: async (code: string) => {
+      const token = await getClerkToken();
+      const headers: Record<string, string> = {};
+      
+      if (token) {
+        headers["Authorization"] = `Bearer ${token}`;
+      }
+      
+      const sessionRes = await fetch(`/api/collab/sessions/code/${code}`, {
+        headers,
+        credentials: "include",
+      });
+      if (!sessionRes.ok) {
+        throw new Error(await sessionRes.text());
+      }
+      const session = await sessionRes.json();
+      
+      const joinRes = await fetch(`/api/collab/sessions/${session.id}/join`, {
+        method: "POST",
+        headers,
+        credentials: "include",
+      });
+      if (!joinRes.ok) {
+        throw new Error(await joinRes.text());
+      }
+      
+      return session;
+    },
+    onSuccess: async (session: CollabSession) => {
+      setActiveSession(session);
+      setJoinDialogOpen(false);
+      setSessionCode("");
+      await connectWebSocket(session.id);
+      toast({
+        title: "Joined Session",
+        description: `You've joined "${session.title}"`,
+      });
+    },
+    onError: (error: any) => {
+      toast({
+        title: "Error",
+        description: error.message || "Failed to join session",
+        variant: "destructive",
+      });
+    },
+  });
+
+  
+  const endSessionMutation = useMutation({
+    mutationFn: async (sessionId: string) => {
+      const token = await getClerkToken();
+      const headers: Record<string, string> = {};
+      
+      if (token) {
+        headers["Authorization"] = `Bearer ${token}`;
+      }
+      
+      const response = await fetch(`/api/collab/sessions/${sessionId}/end`, {
+        method: "POST",
+        headers,
+        credentials: "include",
+      });
+      if (!response.ok) {
+        throw new Error(await response.text());
+      }
+      return response.json();
+    },
+    onSuccess: () => {
+      disconnectWebSocket();
+      setActiveSession(null);
+      queryClient.invalidateQueries({ queryKey: ["/api/collab/my-sessions"] });
+      toast({
+        title: "Session Ended",
+        description: "The session has been ended",
+      });
+    },
+  });
+
+  
+  const connectWebSocket = async (sessionId: string) => {
+    activeSessionIdRef.current = sessionId;
+    if (wsRef.current && (wsRef.current.readyState === WebSocket.OPEN || wsRef.current.readyState === WebSocket.CONNECTING)) {
+      return;
+    }
+
+    try {
+      setConnectionStatus("connecting");
+      const token = await getToken();
+      if (!token) {
+        setConnectionStatus("disconnected");
+        toast({
+          title: "Authentication Error",
+          description: "Please sign in to join collaboration sessions",
+          variant: "destructive",
+        });
+        return;
+      }
+
+      const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+      const host = window.location.host || `${window.location.hostname || 'localhost'}:${window.location.port || (protocol === 'wss:' ? '443' : '80')}`;
+      const wsUrl = `${protocol}//${host}/collab-ws?token=${encodeURIComponent(token)}`;
+      console.log("[WebSocket] Connecting to:", wsUrl);
+
+      const ws = new WebSocket(wsUrl);
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        setConnectionStatus("connected");
+        console.log("[WebSocket] Connected successfully to session:", sessionId);
+        try {
+          ws.send(JSON.stringify({ type: "join", sessionId }));
+          fetchParticipants(sessionId);
+          fetchWhiteboard(sessionId);
+        } catch (error) {
+          console.error("Error sending WebSocket join message:", error);
+        }
+
+        // Setup 20s heartbeat to keep connection alive
+        if (heartbeatIntervalRef.current) clearInterval(heartbeatIntervalRef.current);
+        heartbeatIntervalRef.current = setInterval(() => {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: "ping" }));
+          }
+        }, 20000);
+      };
+
+      ws.onmessage = (event) => {
+        try {
+          const msg = JSON.parse(event.data);
+          if (msg.type === "pong") return;
+          handleWebSocketMessage(msg);
+        } catch (error) {
+          console.error("Error parsing WebSocket message:", error);
+        }
+      };
+
+      ws.onerror = (error) => {
+        console.error("WebSocket error:", error);
+      };
+
+      ws.onclose = (event) => {
+        setConnectionStatus("disconnected");
+        wsRef.current = null;
+        if (heartbeatIntervalRef.current) {
+          clearInterval(heartbeatIntervalRef.current);
+          heartbeatIntervalRef.current = null;
+        }
+
+        if (event.reason === "Session ended" || event.code === 1000) {
+          if (activeSession) {
+            setActiveSession(null);
+            setParticipants([]);
+            setChatMessages([]);
+            setWhiteboardContent({ elements: [] });
+            setIsAllMuted(false);
+            toast({
+              title: "Session Ended",
+              description: "The session has been ended by the host",
+              variant: "destructive",
+            });
+          }
+        } else if (activeSessionIdRef.current) {
+          // Automatic seamless reconnection for real-time stability
+          console.warn(`WebSocket closed (${event.code}). Auto-reconnecting in 2s...`);
+          if (reconnectTimeoutRef.current) clearTimeout(reconnectTimeoutRef.current);
+          reconnectTimeoutRef.current = setTimeout(() => {
+            if (activeSessionIdRef.current) {
+              connectWebSocket(activeSessionIdRef.current);
+            }
+          }, 2000);
+        }
+      };
+    } catch (error) {
+      console.error("Error setting up WebSocket connection:", error);
+      setConnectionStatus("disconnected");
+      wsRef.current = null;
+    }
+  };
+
+  const disconnectWebSocket = () => {
+    activeSessionIdRef.current = null;
+    if (heartbeatIntervalRef.current) {
+      clearInterval(heartbeatIntervalRef.current);
+      heartbeatIntervalRef.current = null;
+    }
+    if (reconnectTimeoutRef.current) {
+      clearTimeout(reconnectTimeoutRef.current);
+      reconnectTimeoutRef.current = null;
+    }
+    if (wsRef.current && activeSession) {
+      wsRef.current.send(JSON.stringify({
+        type: "leave",
+        sessionId: activeSession.id,
+      }));
+      wsRef.current.close();
+      wsRef.current = null;
+    }
+    setConnectionStatus("disconnected");
+  };
+
+  const handleWebSocketMessage = (msg: any) => {
+    switch (msg.type) {
+      case "participant_joined":
+      case "participant_left":
+      case "participant_muted":
+      case "participant_kicked":
+        if (activeSession) {
+          fetchParticipants(activeSession.id);
+        }
+        break;
+      case "tab_switch":
+        if (msg.userId === user?.id) {
+          setTabSwitchCount(msg.data.count);
+        }
+        break;
+      case "break_started":
+        setIsOnBreak(true);
+        setBreakTimeLeft(msg.data.duration);
+        break;
+      case "break_ended":
+        setIsOnBreak(false);
+        setBreakTimeLeft(0);
+        break;
+      case "whiteboard_update":
+        if (msg.data?.type === "stroke_chunk") {
+          // Incremental real-time stroke from another participant
+          applyIncrementalStroke(msg.data);
+        } else {
+          // Full whiteboard content (e.g. initial sync, undo, clear)
+          whiteboardContentRef.current = msg.data;
+          requestAnimationFrame(() => renderCanvas(msg.data));
+        }
+        break;
+      case "concentration_toggled":
+        console.log("Received concentration_toggled:", msg.data.enabled);
+        if (activeSession) {
+          console.log("Updating activeSession concentrationMode from", activeSession.concentrationMode, "to", msg.data.enabled);
+          setActiveSession({ ...activeSession, concentrationMode: msg.data.enabled });
+          
+          
+          if (!msg.data.enabled && document.hidden) {
+            if (titleFlashIntervalRef.current) {
+              clearInterval(titleFlashIntervalRef.current);
+              titleFlashIntervalRef.current = null;
+            }
+            if (beepIntervalRef.current) {
+              clearInterval(beepIntervalRef.current);
+              beepIntervalRef.current = null;
+            }
+            document.title = originalTitleRef.current;
+          }
+        } else {
+          console.log("No activeSession, cannot update concentration mode");
+        }
+        break;
+      case "chat_message":
+        setChatMessages(prev => [...prev, msg.data]);
+        setTimeout(() => {
+          chatScrollRef.current?.scrollIntoView({ behavior: "smooth" });
+        }, 100);
+        break;
+      case "action_blocked":
+        toast({
+          title: "Action Blocked",
+          description: msg.data.reason,
+          variant: "destructive",
+        });
+        break;
+      case "all_muted":
+        setIsAllMuted(true);
+        
+        if (activeSession) {
+          fetchParticipants(activeSession.id);
+        }
+        break;
+      case "all_unmuted":
+        setIsAllMuted(false);
+        
+        if (activeSession) {
+          fetchParticipants(activeSession.id);
+        }
+        break;
+      case "chat_error":
+        toast({
+          title: "Cannot Send Message",
+          description: msg.data.message || "You are muted and cannot send messages",
+          variant: "destructive",
+        });
+        break;
+      case "session_ended":
+        toast({
+          title: "Session Ended",
+          description: msg.data.message || "The session has been ended by the host",
+          variant: "destructive",
+        });
+        
+        disconnectWebSocket();
+        setActiveSession(null);
+        setParticipants([]);
+        setChatMessages([]);
+        setWhiteboardContent({ elements: [] });
+        setIsAllMuted(false);
+        break;
+    }
+  };
+
+  const fetchParticipants = async (sessionId: string) => {
+    try {
+      const token = await getClerkToken();
+      const headers: Record<string, string> = {};
+      
+      if (token) {
+        headers["Authorization"] = `Bearer ${token}`;
+      }
+      
+      const response = await fetch(`/api/collab/sessions/${sessionId}/participants`, {
+        headers,
+        credentials: "include",
+      });
+      if (response.ok) {
+        const data = await response.json();
+        setParticipants(data);
+      }
+    } catch (error) {
+      console.error("Failed to fetch participants:", error);
+    }
+  };
+
+  const fetchWhiteboard = async (sessionId: string) => {
+    try {
+      const token = await getClerkToken();
+      const headers: Record<string, string> = {};
+      
+      if (token) {
+        headers["Authorization"] = `Bearer ${token}`;
+      }
+      
+      const response = await fetch(`/api/collab/sessions/${sessionId}/whiteboard`, {
+        headers,
+        credentials: "include",
+      });
+      if (response.ok) {
+        const data = await response.json();
+        const content = data.content || { elements: [] };
+        whiteboardContentRef.current = content;
+        setWhiteboardContent(content);
+        renderCanvas(content);
+      }
+    } catch (error) {
+      console.error("Failed to fetch whiteboard:", error);
+    }
+  };
+
+  const saveWhiteboard = async (content: any) => {
+    if (!activeSession) return;
+    try {
+      const token = await getClerkToken();
+      const headers: Record<string, string> = {};
+      
+      if (token) {
+        headers["Authorization"] = `Bearer ${token}`;
+      }
+      
+      const wbRes = await fetch(`/api/collab/sessions/${activeSession.id}/whiteboard`, {
+        headers,
+        credentials: "include",
+      });
+      if (wbRes.ok) {
+        const whiteboard = await wbRes.json();
+        const patchHeaders: Record<string, string> = {
+          "Content-Type": "application/json",
+        };
+        
+        if (token) {
+          patchHeaders["Authorization"] = `Bearer ${token}`;
+        }
+        
+        await fetch(`/api/collab/whiteboards/${whiteboard.id}`, {
+          method: "PATCH",
+          headers: patchHeaders,
+          credentials: "include",
+          body: JSON.stringify({ content }),
+        });
+      }
+    } catch (error) {
+      console.error("Failed to save whiteboard:", error);
+    }
+  };
+
+  
+  const getCanvasCoords = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current!;
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
+    return {
+      x: (e.clientX - rect.left) * scaleX,
+      y: (e.clientY - rect.top) * scaleY,
+    };
+  };
+
+  const applyIncrementalStroke = (chunk: { strokeId: string; isStart?: boolean; isEnd?: boolean; tool: string; color: string; size: number; points: { x: number; y: number }[] }) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const current = whiteboardContentRef.current || { elements: [] };
+    const elements = current.elements || [];
+
+    if (chunk.isStart) {
+      elements.push({
+        strokeId: chunk.strokeId,
+        type: "path",
+        tool: chunk.tool,
+        color: chunk.color,
+        size: chunk.size,
+        points: [...chunk.points],
+      });
+      whiteboardContentRef.current = { ...current, elements };
+    } else {
+      const existing = elements.find((el: any) => el.strokeId === chunk.strokeId);
+      if (existing && existing.points) {
+        existing.points.push(...chunk.points);
+      } else {
+        elements.push({
+          strokeId: chunk.strokeId,
+          type: "path",
+          tool: chunk.tool,
+          color: chunk.color,
+          size: chunk.size,
+          points: [...chunk.points],
+        });
+        whiteboardContentRef.current = { ...current, elements };
+      }
+    }
+
+    // Direct immediate canvas render for incoming points
+    if (chunk.points.length > 0) {
+      const tool = chunk.tool || "pen";
+      const size = chunk.size || 2;
+
+      if (tool === "eraser") {
+        ctx.globalCompositeOperation = "destination-out";
+        ctx.strokeStyle = "rgba(0,0,0,1)";
+      } else if (tool === "highlighter") {
+        ctx.globalCompositeOperation = "source-over";
+        ctx.strokeStyle = chunk.color || "#eab308";
+        ctx.globalAlpha = 0.35;
+      } else {
+        ctx.globalCompositeOperation = "source-over";
+        ctx.strokeStyle = chunk.color || "#ffffff";
+        ctx.globalAlpha = 1.0;
+      }
+
+      ctx.lineWidth = size;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      
+      if (chunk.points.length === 1) {
+        ctx.arc(chunk.points[0].x, chunk.points[0].y, size / 2, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.moveTo(chunk.points[0].x, chunk.points[0].y);
+        for (let i = 1; i < chunk.points.length; i++) {
+          ctx.lineTo(chunk.points[i].x, chunk.points[i].y);
+        }
+        ctx.stroke();
+      }
+
+      ctx.globalAlpha = 1.0;
+      ctx.globalCompositeOperation = "source-over";
+    }
+  };
+
+  const currentStrokeIdRef = useRef<string>("");
+  const pendingStrokePointsRef = useRef<{ x: number; y: number }[]>([]);
+
+  const startDrawing = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (!canvasRef.current) return;
+    setIsDrawing(true);
+    const { x, y } = getCanvasCoords(e);
+    const strokeId = `${user?.id || 'anon'}-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+    currentStrokeIdRef.current = strokeId;
+    pendingStrokePointsRef.current = [{ x, y }];
+
+    if (wsRef.current && activeSession) {
+      wsRef.current.send(JSON.stringify({
+        type: "drawing_state",
+        sessionId: activeSession.id,
+        data: { isDrawing: true, tool: drawTool, color: drawColor, size: drawSize },
+      }));
+
+      // Broadcast start chunk immediately
+      wsRef.current.send(JSON.stringify({
+        type: "whiteboard_update",
+        sessionId: activeSession.id,
+        data: {
+          type: "stroke_chunk",
+          strokeId,
+          isStart: true,
+          tool: drawTool,
+          color: drawColor,
+          size: drawSize,
+          points: [{ x, y }],
+        },
+      }));
+    }
+
+    const current = whiteboardContentRef.current || { elements: [] };
+    const newContent = {
+      ...current,
+      elements: [...(current.elements || []), {
+        strokeId,
+        type: "path",
+        tool: drawTool,
+        color: drawColor,
+        size: drawSize,
+        points: [{ x, y }],
+      }],
+    };
+    whiteboardContentRef.current = newContent;
+
+    // Direct local render of the starting point
+    const canvas = canvasRef.current;
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      if (drawTool === "eraser") {
+        ctx.globalCompositeOperation = "destination-out";
+        ctx.fillStyle = "rgba(0,0,0,1)";
+      } else if (drawTool === "highlighter") {
+        ctx.globalCompositeOperation = "source-over";
+        ctx.fillStyle = drawColor || "#eab308";
+        ctx.globalAlpha = 0.35;
+      } else {
+        ctx.globalCompositeOperation = "source-over";
+        ctx.fillStyle = drawColor || "#ffffff";
+        ctx.globalAlpha = 1.0;
+      }
+      ctx.beginPath();
+      ctx.arc(x, y, drawSize / 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1.0;
+      ctx.globalCompositeOperation = "source-over";
+    }
+  };
+
+  const draw = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (!isDrawing || !canvasRef.current) return;
+
+    const { x, y } = getCanvasCoords(e);
+    const current = whiteboardContentRef.current;
+    if (!current || !current.elements?.length) return;
+
+    const lastElement = current.elements[current.elements.length - 1];
+    if (!lastElement || lastElement.type !== "path") return;
+
+    const prevPoint = lastElement.points[lastElement.points.length - 1];
+    lastElement.points.push({ x, y });
+    pendingStrokePointsRef.current.push({ x, y });
+
+    // Instantly draw this segment on local canvas without repainting the entire canvas
+    const canvas = canvasRef.current;
+    const ctx = canvas.getContext("2d");
+    if (ctx && prevPoint) {
+      if (drawTool === "eraser") {
+        ctx.globalCompositeOperation = "destination-out";
+        ctx.strokeStyle = "rgba(0,0,0,1)";
+      } else if (drawTool === "highlighter") {
+        ctx.globalCompositeOperation = "source-over";
+        ctx.strokeStyle = drawColor || "#eab308";
+        ctx.globalAlpha = 0.35;
+      } else {
+        ctx.globalCompositeOperation = "source-over";
+        ctx.strokeStyle = drawColor || "#ffffff";
+        ctx.globalAlpha = 1.0;
+      }
+      ctx.lineWidth = drawSize;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      ctx.moveTo(prevPoint.x, prevPoint.y);
+      ctx.lineTo(x, y);
+      ctx.stroke();
+      ctx.globalAlpha = 1.0;
+      ctx.globalCompositeOperation = "source-over";
+    }
+
+    // Stream points over WebSocket throttled to ~16ms (60fps)
+    const now = Date.now();
+    if (wsRef.current && activeSession && now - lastWsSendRef.current >= 16) {
+      lastWsSendRef.current = now;
+      const pointsToSend = [...pendingStrokePointsRef.current];
+      // Keep only the last point to connect smoothly with next chunk
+      pendingStrokePointsRef.current = [{ x, y }];
+
+      if (pointsToSend.length > 1) {
+        wsRef.current.send(JSON.stringify({
+          type: "whiteboard_update",
+          sessionId: activeSession.id,
+          data: {
+            type: "stroke_chunk",
+            strokeId: currentStrokeIdRef.current,
+            tool: drawTool,
+            color: drawColor,
+            size: drawSize,
+            points: pointsToSend,
+          },
+        }));
+      }
+    }
+  };
+
+  const stopDrawing = () => {
+    if (isDrawing && activeSession) {
+      setIsDrawing(false);
+      const finalContent = whiteboardContentRef.current;
+      setWhiteboardContent(finalContent);
+
+      // Flush any remaining stroke points
+      if (wsRef.current && activeSession) {
+        if (pendingStrokePointsRef.current.length > 1) {
+          wsRef.current.send(JSON.stringify({
+            type: "whiteboard_update",
+            sessionId: activeSession.id,
+            data: {
+              type: "stroke_chunk",
+              strokeId: currentStrokeIdRef.current,
+              isEnd: true,
+              tool: drawTool,
+              color: drawColor,
+              size: drawSize,
+              points: pendingStrokePointsRef.current,
+            },
+          }));
+        }
+        pendingStrokePointsRef.current = [];
+
+        wsRef.current.send(JSON.stringify({
+          type: "drawing_state",
+          sessionId: activeSession.id,
+          data: { isDrawing: false, tool: drawTool, color: drawColor, size: drawSize },
+        }));
+      }
+
+      if (autoSaveTimerRef.current) {
+        clearTimeout(autoSaveTimerRef.current);
+      }
+      autoSaveTimerRef.current = setTimeout(() => {
+        saveWhiteboard(finalContent);
+      }, 5000);
+    }
+  };
+
+  const renderCanvas = (content: any) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    content?.elements?.forEach((element: any) => {
+      if (element.type === "path" && element.points?.length > 0) {
+        const tool = element.tool || "pen";
+        const size = element.size || 2;
+
+        if (tool === "eraser") {
+          ctx.globalCompositeOperation = "destination-out";
+          ctx.strokeStyle = "rgba(0,0,0,1)";
+        } else if (tool === "highlighter") {
+          ctx.globalCompositeOperation = "source-over";
+          ctx.strokeStyle = element.color || "#eab308";
+          ctx.globalAlpha = 0.35;
+        } else {
+          ctx.globalCompositeOperation = "source-over";
+          ctx.strokeStyle = element.color || "#ffffff";
+          ctx.globalAlpha = 1.0;
+        }
+
+        ctx.lineWidth = size;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        ctx.moveTo(element.points[0].x, element.points[0].y);
+        for (let i = 1; i < element.points.length; i++) {
+          ctx.lineTo(element.points[i].x, element.points[i].y);
+        }
+        ctx.stroke();
+
+        ctx.globalAlpha = 1.0;
+        ctx.globalCompositeOperation = "source-over";
+      }
+    });
+  };
+
+  const clearCanvas = () => {
+    const newContent = { elements: [] };
+    whiteboardContentRef.current = newContent;
+    setWhiteboardContent(newContent);
+    renderCanvas(newContent);
+    saveWhiteboard(newContent);
+    
+    if (wsRef.current && activeSession) {
+      wsRef.current.send(JSON.stringify({
+        type: "whiteboard_update",
+        sessionId: activeSession.id,
+        data: newContent,
+      }));
+    }
+  };
+
+  const sendChatMessage = () => {
+    if (!chatInput.trim() || !wsRef.current || !activeSession) return;
+    
+    
+    const currentParticipant = participants.find(p => p.userId === user?.id);
+    if (currentParticipant?.isMuted || isAllMuted) {
+      toast({
+        title: "Cannot Send Message",
+        description: "The owner has muted all participants. You cannot send messages.",
+        variant: "destructive",
+      });
+      setChatInput("");
+      return;
+    }
+    
+    wsRef.current.send(JSON.stringify({
+      type: "chat_message",
+      sessionId: activeSession.id,
+      data: { content: chatInput.trim() },
+    }));
+    
+    setChatInput("");
+  };
+
+  
+  const playBeep = () => {
+    try {
+      
+      const audioContext = new (window.AudioContext || (window as any).webkitAudioContext)();
+      const oscillator = audioContext.createOscillator();
+      const gainNode = audioContext.createGain();
+
+      oscillator.connect(gainNode);
+      gainNode.connect(audioContext.destination);
+
+      oscillator.frequency.value = 800; 
+      oscillator.type = "sine";
+
+      gainNode.gain.setValueAtTime(0.3, audioContext.currentTime);
+      gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.3);
+
+      oscillator.start(audioContext.currentTime);
+      oscillator.stop(audioContext.currentTime + 0.3);
+    } catch (error) {
+      console.error("Error playing beep:", error);
+    }
+  };
+
+  
+  useEffect(() => {
+    
+    if (!originalTitleRef.current) {
+      originalTitleRef.current = document.title;
+    }
+
+    const handleVisibilityChange = () => {
+      const isConcentrationMode = activeSession?.concentrationMode;
+      
+      if (document.hidden) {
+        
+        if (activeSession && wsRef.current) {
+          wsRef.current.send(JSON.stringify({
+            type: "tab_switch",
+            sessionId: activeSession.id,
+          }));
+        }
+
+        
+        if (isConcentrationMode) {
+          
+          isFlashingRef.current = false;
+          titleFlashIntervalRef.current = setInterval(() => {
+            document.title = isFlashingRef.current ? originalTitleRef.current : "⚠️ Come Back ⚠️";
+            isFlashingRef.current = !isFlashingRef.current;
+          }, 500); 
+
+          
+          playBeep(); 
+          beepIntervalRef.current = setInterval(() => {
+            playBeep();
+          }, 60000); 
+        }
+      } else {
+        
+        
+        if (titleFlashIntervalRef.current) {
+          clearInterval(titleFlashIntervalRef.current);
+          titleFlashIntervalRef.current = null;
+        }
+        if (beepIntervalRef.current) {
+          clearInterval(beepIntervalRef.current);
+          beepIntervalRef.current = null;
+        }
+        
+        
+        document.title = originalTitleRef.current;
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      
+      if (titleFlashIntervalRef.current) {
+        clearInterval(titleFlashIntervalRef.current);
+        titleFlashIntervalRef.current = null;
+      }
+      if (beepIntervalRef.current) {
+        clearInterval(beepIntervalRef.current);
+        beepIntervalRef.current = null;
+      }
+      
+      document.title = originalTitleRef.current;
+    };
+  }, [activeSession]);
+
+  
+  useEffect(() => {
+    if (isOnBreak && breakTimeLeft > 0) {
+      const interval = setInterval(() => {
+        setBreakTimeLeft(prev => {
+          if (prev <= 1) {
+            setIsOnBreak(false);
+            return 0;
+          }
+          return prev - 1;
+        });
+      }, 1000);
+      return () => clearInterval(interval);
+    }
+  }, [isOnBreak, breakTimeLeft]);
+
+  
+  useEffect(() => {
+    return () => {
+      disconnectWebSocket();
+      if (autoSaveTimerRef.current) {
+        clearTimeout(autoSaveTimerRef.current);
+      }
+      
+      if (titleFlashIntervalRef.current) {
+        clearInterval(titleFlashIntervalRef.current);
+        titleFlashIntervalRef.current = null;
+      }
+      if (beepIntervalRef.current) {
+        clearInterval(beepIntervalRef.current);
+        beepIntervalRef.current = null;
+      }
+      
+      if (originalTitleRef.current) {
+        document.title = originalTitleRef.current;
+      }
+    };
+  }, []);
+
+  const copySessionCode = () => {
+    if (activeSession) {
+      navigator.clipboard.writeText(activeSession.sessionCode);
+      toast({
+        title: "Copied!",
+        description: "Session code copied to clipboard",
+      });
+    }
+  };
+
+  const copyInviteLink = () => {
+    if (activeSession) {
+      const inviteUrl = `${window.location.origin}/collab?code=${activeSession.sessionCode}`;
+      navigator.clipboard.writeText(inviteUrl);
+      toast({
+        title: "Invite Link Copied!",
+        description: "Share this link with classmates to join directly.",
+      });
+    }
+  };
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const codeParam = params.get("code");
+    if (codeParam && !activeSession && user) {
+      const cleanCode = codeParam.trim().toUpperCase();
+      setSessionCode(cleanCode);
+      setJoinDialogOpen(true);
+    }
+  }, [user, activeSession]);
+
+  const startBreak = (minutes: number) => {
+    if (wsRef.current && activeSession) {
+      wsRef.current.send(JSON.stringify({
+        type: "break_start",
+        sessionId: activeSession.id,
+        data: { duration: minutes * 60 },
+      }));
+    }
+  };
+
+  const toggleConcentrationMode = () => {
+    if (wsRef.current && activeSession) {
+      console.log("Toggling concentration mode from", activeSession.concentrationMode, "to", !activeSession.concentrationMode);
+      wsRef.current.send(JSON.stringify({
+        type: "concentration_toggle",
+        sessionId: activeSession.id,
+        data: { enabled: !activeSession.concentrationMode },
+      }));
+    } else {
+      console.log("Cannot toggle - wsRef:", !!wsRef.current, "activeSession:", !!activeSession);
+    }
+  };
+
+  const kickParticipant = (targetUserId: string) => {
+    if (wsRef.current && activeSession) {
+      wsRef.current.send(JSON.stringify({
+        type: "kick_participant",
+        sessionId: activeSession.id,
+        data: { targetUserId },
+      }));
+    }
+  };
+
+  const muteAll = () => {
+    if (wsRef.current && activeSession) {
+      wsRef.current.send(JSON.stringify({
+        type: isAllMuted ? "unmute_all" : "mute_all",
+        sessionId: activeSession.id,
+      }));
+    }
+  };
+
+  const isHost = activeSession && user && activeSession.hostUserId === user.id;
+
+  if (!user) {
+    return (
+      <div className="flex items-center justify-center h-full">
+        <Card className="p-6">
+          <p className="text-muted-foreground">Please log in to access collaboration features.</p>
+        </Card>
+      </div>
+    );
+  }
+
+  if (activeSession) {
+    return (
+      <div className="h-full flex flex-col p-4 gap-4" data-testid="collab-active-session">
+        {}
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-2xl font-bold" data-testid="text-session-title">{activeSession.title}</h1>
+            <div className="flex items-center gap-2 mt-1">
+              <Badge variant="secondary" data-testid="badge-session-code">
+                Code: {activeSession.sessionCode}
+              </Badge>
+              <Button size="icon" variant="ghost" onClick={copySessionCode} title="Copy session code" data-testid="button-copy-code">
+                <Copy className="h-4 w-4" />
+              </Button>
+              <Button size="sm" variant="outline" onClick={copyInviteLink} className="h-7 text-xs" data-testid="button-copy-invite">
+                Copy Invite Link
+              </Button>
+              <Badge
+                variant={connectionStatus === "connected" ? "default" : connectionStatus === "connecting" ? "secondary" : "destructive"}
+                className="h-6 text-xs flex items-center gap-1.5"
+                data-testid="badge-live-status"
+              >
+                <span className={`w-2 h-2 rounded-full ${connectionStatus === "connected" ? "bg-emerald-400 animate-pulse" : connectionStatus === "connecting" ? "bg-amber-400 animate-ping" : "bg-red-400"}`} />
+                {connectionStatus === "connected" ? "Live Connected" : connectionStatus === "connecting" ? "Connecting..." : "Reconnecting..."}
+              </Badge>
+              {isHost && (
+                <Badge variant="outline" data-testid="badge-host">Host</Badge>
+              )}
+            </div>
+          </div>
+          <div className="flex gap-2">
+            {isHost && (
+              <>
+                <Button
+                  variant="outline"
+                  onClick={toggleConcentrationMode}
+                  data-testid="button-toggle-concentration"
+                >
+                  {activeSession.concentrationMode ? <EyeOff className="h-4 w-4 mr-2" /> : <Eye className="h-4 w-4 mr-2" />}
+                  {activeSession.concentrationMode ? "Disable Concentration Toggle" : "Enable Concentration Toggle"}
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={muteAll}
+                  data-testid="button-mute-all"
+                >
+                  {isAllMuted ? (
+                    <>
+                      <Volume2 className="h-4 w-4 mr-2" />
+                      Unmute All
+                    </>
+                  ) : (
+                    <>
+                      <VolumeX className="h-4 w-4 mr-2" />
+                      Mute All
+                    </>
+                  )}
+                </Button>
+              </>
+            )}
+            <Button
+              variant="destructive"
+              onClick={() => endSessionMutation.mutate(activeSession.id)}
+              data-testid="button-end-session"
+            >
+              End Session
+            </Button>
+          </div>
+        </div>
+
+        {}
+        {isOnBreak && (
+          <Card className="p-4 bg-yellow-50 dark:bg-yellow-950 border-yellow-200 dark:border-yellow-800">
+            <div className="flex items-center gap-3">
+              <Bell className="h-5 w-5 text-yellow-600 dark:text-yellow-400" />
+              <div className="flex-1">
+                <p className="font-semibold text-yellow-900 dark:text-yellow-100">Break Time</p>
+                <p className="text-sm text-yellow-700 dark:text-yellow-300">
+                  Time remaining: {Math.floor(breakTimeLeft / 60)}:{(breakTimeLeft % 60).toString().padStart(2, '0')}
+                </p>
+              </div>
+            </div>
+          </Card>
+        )}
+
+        <div className="flex-1 grid grid-cols-3 gap-4 min-h-0">
+          {}
+          <Card className="col-span-2 flex flex-col">
+            <div className="p-4 border-b space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="font-semibold">Collaborative Whiteboard</h2>
+                <div className="flex items-center gap-2">
+                  <div className="flex items-center rounded-md border p-0.5 bg-muted/40">
+                    <Button
+                      size="sm"
+                      variant={boardTheme === "light" ? "default" : "ghost"}
+                      className="h-7 px-2.5 text-xs"
+                      onClick={() => {
+                        setBoardTheme("light");
+                        if (drawColor.toLowerCase() === "#ffffff") setDrawColor("#000000");
+                      }}
+                      data-testid="button-board-light"
+                    >
+                      Whiteboard
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant={boardTheme === "dark" ? "default" : "ghost"}
+                      className="h-7 px-2.5 text-xs"
+                      onClick={() => {
+                        setBoardTheme("dark");
+                        if (drawColor.toLowerCase() === "#000000") setDrawColor("#ffffff");
+                      }}
+                      data-testid="button-board-dark"
+                    >
+                      Blackboard
+                    </Button>
+                  </div>
+                  <Button size="sm" variant="outline" onClick={clearCanvas} data-testid="button-clear-canvas">
+                    Clear
+                  </Button>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <div className="flex gap-1">
+                  <Button
+                    size="sm"
+                    variant={drawTool === "pen" ? "default" : "outline"}
+                    onClick={() => setDrawTool("pen")}
+                    data-testid="button-tool-pen"
+                  >
+                    <Pen className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={drawTool === "eraser" ? "default" : "outline"}
+                    onClick={() => setDrawTool("eraser")}
+                    data-testid="button-tool-eraser"
+                  >
+                    <Eraser className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={drawTool === "highlighter" ? "default" : "outline"}
+                    onClick={() => setDrawTool("highlighter")}
+                    data-testid="button-tool-highlighter"
+                  >
+                    <Highlighter className="h-4 w-4" />
+                  </Button>
+                </div>
+                <Separator orientation="vertical" className="h-6" />
+                <div className="flex gap-1">
+                  {[2, 4, 8, 12, 20].map((size) => (
+                    <Button
+                      key={size}
+                      size="sm"
+                      variant={drawSize === size ? "default" : "outline"}
+                      onClick={() => setDrawSize(size)}
+                      data-testid={`button-size-${size}`}
+                    >
+                      {size}px
+                    </Button>
+                  ))}
+                </div>
+                <Separator orientation="vertical" className="h-6" />
+                <div className="flex items-center gap-1.5">
+                  {[
+                    { name: "White", hex: "#ffffff" },
+                    { name: "Black", hex: "#000000" },
+                    { name: "Purple", hex: "#a855f7" },
+                    { name: "Green", hex: "#22c55e" },
+                    { name: "Yellow", hex: "#eab308" },
+                    { name: "Red", hex: "#ef4444" },
+                    { name: "Blue", hex: "#3b82f6" },
+                  ].map((c) => (
+                    <button
+                      key={c.hex}
+                      type="button"
+                      title={c.name}
+                      onClick={() => {
+                        setDrawColor(c.hex);
+                        if (drawTool === "eraser") setDrawTool("pen");
+                      }}
+                      className={`w-6 h-6 rounded-full border-2 transition-transform ${
+                        drawColor.toLowerCase() === c.hex
+                          ? "border-primary scale-110 ring-2 ring-primary/30"
+                          : "border-muted-foreground/40 hover:scale-105"
+                      }`}
+                      style={{ backgroundColor: c.hex }}
+                      data-testid={`button-color-${c.name.toLowerCase()}`}
+                    />
+                  ))}
+                  <Input
+                    type="color"
+                    value={drawColor}
+                    onChange={(e) => setDrawColor(e.target.value)}
+                    className="w-9 h-8 p-0.5 cursor-pointer"
+                    title="Custom color"
+                    data-testid="input-draw-color"
+                  />
+                </div>
+              </div>
+            </div>
+            <div className="flex-1 p-4">
+              <canvas
+                ref={canvasRef}
+                width={800}
+                height={500}
+                className={`border rounded-md w-full h-full transition-colors duration-200 ${
+                  boardTheme === "dark" ? "bg-neutral-950" : "bg-white"
+                }`}
+                style={{
+                  cursor:
+                    drawTool === "eraser"
+                      ? `url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'><rect x='4' y='4' width='16' height='16' rx='2' fill='white' stroke='black' stroke-width='2'/></svg>") 12 12, cell`
+                      : drawTool === "highlighter"
+                      ? `url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'><path d='M15 4l5 5L8 21H3v-5L15 4z' fill='%23eab308' stroke='black' stroke-width='1.5'/></svg>") 3 21, crosshair`
+                      : `url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'><path d='M3 21l3.5-1L19 7.5 16.5 5 4 17.5 3 21z' fill='black' stroke='white' stroke-width='1.5'/></svg>") 3 21, crosshair`,
+                }}
+                onMouseDown={startDrawing}
+                onMouseMove={draw}
+                onMouseUp={stopDrawing}
+                onMouseLeave={stopDrawing}
+                data-testid="canvas-whiteboard"
+              />
+            </div>
+          </Card>
+
+          {}
+          <div className="flex flex-col gap-4">
+            {}
+            {activeSession.concentrationMode && (
+              <Card className="p-4">
+                <div className="text-center">
+                  <p className="text-sm text-muted-foreground">Your Tab Switches</p>
+                  <p className="text-3xl font-bold text-primary" data-testid="text-tab-switches">{tabSwitchCount}</p>
+                </div>
+              </Card>
+            )}
+
+            {}
+            <Card className="p-4">
+              <h3 className="font-semibold mb-3">Break Timer</h3>
+              <div className="grid grid-cols-2 gap-2">
+                <Button size="sm" onClick={() => startBreak(5)} data-testid="button-break-5">
+                  <Clock className="h-4 w-4 mr-1" />
+                  5 min
+                </Button>
+                <Button size="sm" onClick={() => startBreak(10)} data-testid="button-break-10">
+                  <Clock className="h-4 w-4 mr-1" />
+                  10 min
+                </Button>
+                <Button size="sm" onClick={() => startBreak(15)} data-testid="button-break-15">
+                  <Clock className="h-4 w-4 mr-1" />
+                  15 min
+                </Button>
+                <Button size="sm" onClick={() => startBreak(20)} data-testid="button-break-20">
+                  <Clock className="h-4 w-4 mr-1" />
+                  20 min
+                </Button>
+              </div>
+            </Card>
+
+            {}
+            <Card className="flex-1 flex flex-col">
+              <div className="p-4 border-b">
+                <h3 className="font-semibold flex items-center gap-2">
+                  <Users className="h-4 w-4" />
+                  Participants ({participants.length})
+                </h3>
+              </div>
+              <ScrollArea className="flex-1">
+                <div className="p-4 space-y-2">
+                  {participants.map((participant) => (
+                    <div
+                      key={participant.id}
+                      className="flex items-center justify-between p-2 rounded-md hover-elevate"
+                      data-testid={`participant-${participant.userId}`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center">
+                          <span className="text-xs font-semibold">
+                            {participant.user?.firstName?.[0]}{participant.user?.lastName?.[0]}
+                          </span>
+                        </div>
+                        <div>
+                          <p className="text-sm font-medium">
+                            {participant.user?.firstName} {participant.user?.lastName}
+                          </p>
+                          {participant.role === "host" && (
+                            <Badge variant="secondary" className="text-xs">Host</Badge>
+                          )}
+                        </div>
+                      </div>
+                      {isHost && participant.userId !== user.id && (
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          onClick={() => kickParticipant(participant.userId)}
+                          data-testid={`button-kick-${participant.userId}`}
+                        >
+                          <UserX className="h-4 w-4" />
+                        </Button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </ScrollArea>
+            </Card>
+
+            {}
+            <Card className="flex-1 flex flex-col">
+              <div className="p-4 border-b">
+                <h3 className="font-semibold">Group Chat</h3>
+              </div>
+              <ScrollArea className="flex-1 max-h-64">
+                <div className="p-4 space-y-3">
+                  {chatMessages.map((msg) => (
+                    <div key={msg.id} className="space-y-1" data-testid={`chat-message-${msg.id}`}>
+                      <div className="flex items-baseline gap-2">
+                        <span className="text-sm font-medium">{msg.userName}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        </span>
+                      </div>
+                      <p className="text-sm">{msg.content}</p>
+                    </div>
+                  ))}
+                  <div ref={chatScrollRef} />
+                </div>
+              </ScrollArea>
+              <div className="p-4 border-t">
+                <div className="flex gap-2">
+                  <Input
+                    placeholder="Type a message..."
+                    value={chatInput}
+                    onChange={(e) => setChatInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.shiftKey) {
+                        e.preventDefault();
+                        sendChatMessage();
+                      }
+                    }}
+                    data-testid="input-chat-message"
+                  />
+                  <Button
+                    size="icon"
+                    onClick={sendChatMessage}
+                    disabled={!chatInput.trim()}
+                    data-testid="button-send-chat"
+                  >
+                    <Send className="h-4 w-4" />
+                  </Button>
+                </div>
+              </div>
+            </Card>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="container max-w-4xl mx-auto py-8" data-testid="collab-lobby">
+      <div className="text-center mb-8">
+        <h1 className="text-3xl font-bold mb-2">Study Collaboration</h1>
+        <p className="text-muted-foreground">
+          Create or join a study session with friends. Share a whiteboard, track focus, and take synchronized breaks.
+        </p>
+      </div>
+
+      <div className="grid md:grid-cols-2 gap-4 mb-8">
+        <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
+          <DialogTrigger asChild>
+            <Card className="p-6 cursor-pointer hover-elevate active-elevate-2" data-testid="card-create-session">
+              <div className="text-center">
+                <Plus className="h-12 w-12 mx-auto mb-3 text-primary" />
+                <h3 className="font-semibold mb-2">Create Session</h3>
+                <p className="text-sm text-muted-foreground">
+                  Start a new collaboration session and invite friends
+                </p>
+              </div>
+            </Card>
+          </DialogTrigger>
+          <DialogContent data-testid="dialog-create-session">
+            <DialogHeader>
+              <DialogTitle>Create Collaboration Session</DialogTitle>
+              <DialogDescription>
+                Enter a title for your study session. You'll get a code to share with friends.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4">
+              <div>
+                <Label htmlFor="session-title">Session Title</Label>
+                <Input
+                  id="session-title"
+                  placeholder="e.g., Math Study Group"
+                  value={sessionTitle}
+                  onChange={(e) => setSessionTitle(e.target.value)}
+                  data-testid="input-session-title"
+                />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button
+                onClick={() => createSessionMutation.mutate(sessionTitle)}
+                disabled={!sessionTitle.trim() || createSessionMutation.isPending}
+                data-testid="button-create-confirm"
+              >
+                {createSessionMutation.isPending ? "Creating..." : "Create Session"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        <Dialog open={joinDialogOpen} onOpenChange={setJoinDialogOpen}>
+          <DialogTrigger asChild>
+            <Card className="p-6 cursor-pointer hover-elevate active-elevate-2" data-testid="card-join-session">
+              <div className="text-center">
+                <LogIn className="h-12 w-12 mx-auto mb-3 text-primary" />
+                <h3 className="font-semibold mb-2">Join Session</h3>
+                <p className="text-sm text-muted-foreground">
+                  Enter a session code to join your friends
+                </p>
+              </div>
+            </Card>
+          </DialogTrigger>
+          <DialogContent data-testid="dialog-join-session">
+            <DialogHeader>
+              <DialogTitle>Join Collaboration Session</DialogTitle>
+              <DialogDescription>
+                Enter the session code shared by your friend to join.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4">
+              <div>
+                <Label htmlFor="session-code">Session Code</Label>
+                <Input
+                  id="session-code"
+                  placeholder="e.g., ABC123XYZ"
+                  value={sessionCode}
+                  onChange={(e) => setSessionCode(e.target.value.toUpperCase())}
+                  data-testid="input-session-code"
+                />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button
+                onClick={() => joinSessionMutation.mutate(sessionCode)}
+                disabled={!sessionCode.trim() || joinSessionMutation.isPending}
+                data-testid="button-join-confirm"
+              >
+                {joinSessionMutation.isPending ? "Joining..." : "Join Session"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      </div>
+
+      {}
+      {mySessions && mySessions.length > 0 && (
+        <div>
+          <h2 className="text-xl font-semibold mb-4">Your Recent Sessions</h2>
+          <div className="space-y-2">
+            {mySessions.slice(0, 5).map((session) => (
+              <Card key={session.id} className="p-4 flex items-center justify-between">
+                <div>
+                  <p className="font-medium" data-testid={`text-session-${session.id}-title`}>{session.title}</p>
+                  <p className="text-sm text-muted-foreground">
+                    {session.isActive ? (
+                      <Badge variant="default">Active</Badge>
+                    ) : (
+                      <span>Ended {new Date(session.endedAt!).toLocaleString()}</span>
+                    )}
+                  </p>
+                </div>
+                {session.isActive && (
+                  <Button
+                    size="sm"
+                    onClick={async () => {
+                      setActiveSession(session);
+                      await connectWebSocket(session.id);
+                    }}
+                    data-testid={`button-rejoin-${session.id}`}
+                  >
+                    Rejoin
+                  </Button>
+                )}
+              </Card>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,613 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+
+:root {
+  --button-outline: rgba(0,0,0, .10);
+  --badge-outline: rgba(0,0,0, .05);
+
+  
+  --opaque-button-border-intensity: -8; 
+
+  
+  --elevate-1: rgba(0,0,0, .03);
+  --elevate-2: rgba(0,0,0, .08);
+
+  --background: 210 6% 98%;
+
+  --foreground: 215 25% 15%;
+
+  --border: 210 10% 88%;
+
+  --card: 210 6% 96%;
+
+  --card-foreground: 215 25% 15%;
+
+  --card-border: 210 8% 92%;
+
+  --sidebar: 210 6% 94%;
+
+  --sidebar-foreground: 215 25% 15%;
+
+  --sidebar-border: 210 8% 89%;
+
+  --sidebar-primary: 84 81% 55%;
+
+  --sidebar-primary-foreground: 0 0% 9%;
+
+  --sidebar-accent: 210 8% 88%;
+
+  --sidebar-accent-foreground: 84 81% 55%;
+
+  --sidebar-ring: 84 81% 55%;
+
+  --popover: 210 6% 92%;
+
+  --popover-foreground: 215 25% 15%;
+
+  --popover-border: 210 8% 86%;
+
+  --primary: 84 81% 55%;
+
+  --primary-foreground: 0 0% 9%;
+
+  --secondary: 25 95% 53%;
+
+  --secondary-foreground: 0 0% 98%;
+  
+  --success: 84 81% 55%;
+  
+  --success-foreground: 0 0% 9%;
+  
+  --warning: 43 96% 56%;
+  
+  --warning-foreground: 0 0% 9%;
+  
+  --gamification: 300 85% 60%;
+  
+  --gamification-foreground: 0 0% 98%;
+
+  --muted: 210 12% 90%;
+
+  --muted-foreground: 215 16% 35%;
+
+  --accent: 210 14% 88%;
+
+  --accent-foreground: 215 25% 20%;
+
+  --destructive: 0 62% 30%;
+
+  --destructive-foreground: 0 0% 98%;
+
+  --input: 215 20% 65%;
+  --ring: 84 81% 55%;
+  --chart-1: 84 81% 55%;
+  --chart-2: 25 95% 53%;
+  --chart-3: 173 58% 39%;
+  --chart-4: 43 74% 66%;
+  --chart-5: 27 87% 67%;
+
+  --font-sans: Inter, sans-serif;
+  --font-serif: Georgia, serif;
+  --font-mono: Menlo, monospace;
+  --font-heading: Poppins, sans-serif;
+  --radius: .5rem;
+  --shadow-2xs: 0px 1px 2px 0px hsl(215 25% 15% / 0.05);
+  --shadow-xs: 0px 1px 3px 0px hsl(215 25% 15% / 0.1);
+  --shadow-sm: 0px 1px 2px 0px hsl(215 25% 15% / 0.05), 0px 1px 3px -1px hsl(215 25% 15% / 0.1);
+  --shadow: 0px 1px 3px 0px hsl(215 25% 15% / 0.1), 0px 1px 2px -1px hsl(215 25% 15% / 0.1);
+  --shadow-md: 0px 4px 6px -1px hsl(215 25% 15% / 0.1), 0px 2px 4px -2px hsl(215 25% 15% / 0.1);
+  --shadow-lg: 0px 10px 15px -3px hsl(215 25% 15% / 0.1), 0px 4px 6px -4px hsl(215 25% 15% / 0.1);
+  --shadow-xl: 0px 20px 25px -5px hsl(215 25% 15% / 0.1), 0px 8px 10px -6px hsl(215 25% 15% / 0.1);
+  --shadow-2xl: 0px 25px 50px -12px hsl(215 25% 15% / 0.25);
+  --tracking-normal: 0em;
+  --spacing: 0.25rem;
+
+  
+
+  
+  --sidebar-primary-border: hsl(var(--sidebar-primary));
+  --sidebar-primary-border: hsl(from hsl(var(--sidebar-primary)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+
+  
+  --sidebar-accent-border: hsl(var(--sidebar-accent));
+  --sidebar-accent-border: hsl(from hsl(var(--sidebar-accent)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+
+  
+  --primary-border: hsl(var(--primary));
+  --primary-border: hsl(from hsl(var(--primary)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+
+  
+  --secondary-border: hsl(var(--secondary));
+  --secondary-border: hsl(from hsl(var(--secondary)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+
+  
+  --muted-border: hsl(var(--muted));
+  --muted-border: hsl(from hsl(var(--muted)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+
+  
+  --accent-border: hsl(var(--accent));
+  --accent-border: hsl(from hsl(var(--accent)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+
+  
+  --destructive-border: hsl(var(--destructive));
+  --destructive-border: hsl(from hsl(var(--destructive)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+  
+  
+  --success-border: hsl(var(--success));
+  --success-border: hsl(from hsl(var(--success)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+  
+  
+  --warning-border: hsl(var(--warning));
+  --warning-border: hsl(from hsl(var(--warning)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+  
+  
+  --gamification-border: hsl(var(--gamification));
+  --gamification-border: hsl(from hsl(var(--gamification)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+}
+
+.dark {
+  --button-outline: rgba(255,255,255, .10);
+  --badge-outline: rgba(255,255,255, .05);
+
+  --opaque-button-border-intensity: 9;
+
+  --elevate-1: rgba(255,255,255, .04);
+  --elevate-2: rgba(255,255,255, .09);
+
+  
+  --background: 0 0% 4%; 
+  --foreground: 0 0% 98%;
+
+  --card: 0 0% 7%;
+  --card-foreground: 0 0% 98%;
+  --card-border: 0 0% 12%;
+
+  --popover: 0 0% 7%;
+  --popover-foreground: 0 0% 98%;
+  --popover-border: 0 0% 12%;
+
+  --primary: 84 81% 55%; 
+  --primary-foreground: 0 0% 9%;
+
+  --secondary: 25 95% 53%; 
+  --secondary-foreground: 0 0% 98%;
+
+  --success: 84 81% 55%; 
+  --success-foreground: 0 0% 9%;
+
+  --warning: 43 96% 56%; 
+  --warning-foreground: 0 0% 9%;
+
+  --gamification: 300 85% 60%; 
+  --gamification-foreground: 0 0% 98%;
+
+  --muted: 0 0% 12%;
+  --muted-foreground: 0 0% 60%;
+
+  --accent: 0 0% 12%;
+  --accent-foreground: 0 0% 98%;
+
+  --destructive: 0 62% 30%;
+  --destructive-foreground: 0 0% 98%;
+
+  --border: 0 0% 12%;
+  --input: 0 0% 12%;
+  --ring: 84 81% 55%;
+
+  --sidebar: 0 0% 6%;
+  --sidebar-foreground: 0 0% 98%;
+  --sidebar-border: 0 0% 10%;
+  --sidebar-primary: 84 81% 55%;
+  --sidebar-primary-foreground: 0 0% 9%;
+  --sidebar-accent: 0 0% 12%;
+  --sidebar-accent-foreground: 84 81% 55%;
+  --sidebar-ring: 84 81% 55%;
+
+  --radius: 1rem;
+
+  --chart-1: 84 81% 55%;
+  --chart-2: 25 95% 53%;
+  --chart-3: 173 58% 39%;
+  --chart-4: 43 74% 66%;
+  --chart-5: 27 87% 67%;
+
+  --shadow-2xs: 0px 1px 2px 0px hsl(0 0% 0% / 0.3);
+  --shadow-xs: 0px 1px 3px 0px hsl(0 0% 0% / 0.4);
+  --shadow-sm: 0px 1px 2px 0px hsl(0 0% 0% / 0.3), 0px 1px 3px -1px hsl(0 0% 0% / 0.4);
+  --shadow: 0px 1px 3px 0px hsl(0 0% 0% / 0.4), 0px 1px 2px -1px hsl(0 0% 0% / 0.4);
+  --shadow-md: 0px 4px 6px -1px hsl(0 0% 0% / 0.4), 0px 2px 4px -2px hsl(0 0% 0% / 0.4);
+  --shadow-lg: 0px 10px 15px -3px hsl(0 0% 0% / 0.4), 0px 4px 6px -4px hsl(0 0% 0% / 0.4);
+  --shadow-xl: 0px 20px 25px -5px hsl(0 0% 0% / 0.4), 0px 8px 10px -6px hsl(0 0% 0% / 0.4);
+  --shadow-2xl: 0px 25px 50px -12px hsl(0 0% 0% / 0.5);
+
+  --sidebar-primary-border: hsl(from hsl(var(--sidebar-primary)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+  --sidebar-accent-border: hsl(from hsl(var(--sidebar-accent)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+  --primary-border: hsl(from hsl(var(--primary)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+  --secondary-border: hsl(from hsl(var(--secondary)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+  --muted-border: hsl(from hsl(var(--muted)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+  --accent-border: hsl(from hsl(var(--accent)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+  --destructive-border: hsl(from hsl(var(--destructive)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+  --success-border: hsl(from hsl(var(--success)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+  --warning-border: hsl(from hsl(var(--warning)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+  --gamification-border: hsl(from hsl(var(--gamification)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+}
+
+@layer base {
+  * {
+    @apply border-border;
+    
+    -ms-overflow-style: none;  
+    scrollbar-width: none;  
+  }
+  
+  *::-webkit-scrollbar {
+    display: none;  
+  }
+
+  body {
+    @apply font-sans antialiased bg-background text-foreground;
+  }
+}
+
+
+@layer utilities {
+
+  
+  input[type="search"]::-webkit-search-cancel-button {
+    @apply hidden;
+  }
+
+  
+  [contenteditable][data-placeholder]:empty::before {
+    content: attr(data-placeholder);
+    color: hsl(var(--muted-foreground));
+    pointer-events: none;
+  }
+
+  
+  .no-default-hover-elevate {}
+
+  .no-default-active-elevate {}
+
+
+  
+  .toggle-elevate::before,
+  .toggle-elevate-2::before {
+    content: "";
+    pointer-events: none;
+    position: absolute;
+    inset: 0px;
+    
+    border-radius: inherit;
+    z-index: -1;
+    
+  }
+
+  .toggle-elevate.toggle-elevated::before {
+    background-color: var(--elevate-2);
+  }
+
+  
+  .border.toggle-elevate::before {
+    inset: -1px;
+  }
+
+  
+  .hover-elevate:not(.no-default-hover-elevate),
+  .active-elevate:not(.no-default-active-elevate),
+  .hover-elevate-2:not(.no-default-hover-elevate),
+  .active-elevate-2:not(.no-default-active-elevate) {
+    position: relative;
+    z-index: 0;
+  }
+
+  .hover-elevate:not(.no-default-hover-elevate)::after,
+  .active-elevate:not(.no-default-active-elevate)::after,
+  .hover-elevate-2:not(.no-default-hover-elevate)::after,
+  .active-elevate-2:not(.no-default-active-elevate)::after {
+    content: "";
+    pointer-events: none;
+    position: absolute;
+    inset: 0px;
+    
+    border-radius: inherit;
+    z-index: 999;
+    
+  }
+
+  .hover-elevate:hover:not(.no-default-hover-elevate)::after,
+  .active-elevate:active:not(.no-default-active-elevate)::after {
+    background-color: var(--elevate-1);
+  }
+
+  .hover-elevate-2:hover:not(.no-default-hover-elevate)::after,
+  .active-elevate-2:active:not(.no-default-active-elevate)::after {
+    background-color: var(--elevate-2);
+  }
+
+  
+  .border.hover-elevate:not(.no-hover-interaction-elevate)::after,
+  .border.active-elevate:not(.no-active-interaction-elevate)::after,
+  .border.hover-elevate-2:not(.no-hover-interaction-elevate)::after,
+  .border.active-elevate-2:not(.no-active-interaction-elevate)::after,
+  .border.hover-elevate:not(.no-hover-interaction-elevate)::after {
+    inset: -1px;
+  }
+
+  
+  .scrollbar-hide {
+    -ms-overflow-style: none;  
+    scrollbar-width: none;  
+  }
+  
+  .scrollbar-hide::-webkit-scrollbar {
+    display: none;  
+  }
+}
+
+
+@layer utilities {
+  
+  [data-clerk-element="cl-logo"],
+  [data-clerk-element="cl-logoBox"],
+  .cl-logo,
+  .cl-logoBox,
+  .cl-poweredByClerk,
+  [data-clerk-element="cl-poweredByClerk"],
+  a[href*="clerk.com"],
+  a[href*="clerk.dev"] {
+    display: none !important;
+    visibility: hidden !important;
+    opacity: 0 !important;
+    height: 0 !important;
+    width: 0 !important;
+    overflow: hidden !important;
+  }
+
+  
+  .cl-modalContent,
+  [data-clerk-element="cl-modalContent"],
+  .cl-modal,
+  [data-clerk-element="cl-modal"],
+  .cl-rootBox,
+  [data-clerk-element="cl-rootBox"] {
+    background-color: hsl(var(--background)) !important;
+    border-radius: var(--radius) !important;
+    box-shadow: var(--shadow-2xl) !important;
+    border: 1px solid hsl(var(--border)) !important;
+    overflow: hidden !important;
+  }
+
+  
+  .cl-modalContent > *,
+  [data-clerk-element="cl-modalContent"] > *,
+  .cl-cardBox,
+  [data-clerk-element="cl-cardBox"] {
+    border-radius: var(--radius) !important;
+  }
+
+  
+  .cl-modalContent > *:first-child,
+  [data-clerk-element="cl-modalContent"] > *:first-child {
+    border-top-left-radius: var(--radius) !important;
+    border-top-right-radius: var(--radius) !important;
+  }
+
+  .cl-modalContent > *:last-child,
+  [data-clerk-element="cl-modalContent"] > *:last-child {
+    border-bottom-left-radius: var(--radius) !important;
+    border-bottom-right-radius: var(--radius) !important;
+  }
+
+  .cl-modalBackdrop,
+  [data-clerk-element="cl-modalBackdrop"] {
+    background-color: rgba(0, 0, 0, 0.5) !important;
+    backdrop-filter: blur(8px) !important;
+  }
+
+  
+  .cl-card,
+  [data-clerk-element="cl-card"],
+  .cl-cardBox,
+  [data-clerk-element="cl-cardBox"] {
+    background-color: hsl(var(--card)) !important;
+    border-color: hsl(var(--border)) !important;
+    border-radius: var(--radius) !important;
+    box-shadow: var(--shadow-lg) !important;
+    overflow: hidden !important;
+  }
+
+  
+  .cl-card > *,
+  [data-clerk-element="cl-card"] > * {
+    border-radius: inherit !important;
+  }
+
+  
+  .cl-button,
+  [data-clerk-element="cl-button"] {
+    font-family: var(--font-heading) !important;
+    border-radius: var(--radius) !important;
+    transition: all 0.2s ease !important;
+  }
+
+  .cl-buttonPrimary,
+  [data-clerk-element="cl-buttonPrimary"] {
+    background-color: hsl(var(--primary)) !important;
+    color: hsl(var(--primary-foreground)) !important;
+    border: none !important;
+  }
+
+  .cl-buttonPrimary:hover,
+  [data-clerk-element="cl-buttonPrimary"]:hover {
+    background-color: hsl(84, 81%, 50%) !important;
+    transform: translateY(-1px) !important;
+    box-shadow: var(--shadow-md) !important;
+  }
+
+  
+  .cl-input,
+  [data-clerk-element="cl-input"],
+  .cl-fieldInput,
+  [data-clerk-element="cl-fieldInput"],
+  input[class*="cl-"],
+  input[data-clerk-element] {
+    background-color: hsl(var(--card)) !important;
+    border-color: hsl(var(--border)) !important;
+    color: hsl(var(--foreground)) !important;
+    border-radius: var(--radius) !important;
+    font-family: var(--font-sans) !important;
+  }
+
+  .cl-input:focus,
+  [data-clerk-element="cl-input"]:focus,
+  .cl-fieldInput:focus,
+  [data-clerk-element="cl-fieldInput"]:focus {
+    border-color: hsl(var(--primary)) !important;
+    box-shadow: 0 0 0 2px hsl(var(--primary) / 0.2) !important;
+    outline: none !important;
+  }
+
+  
+  .cl-label,
+  [data-clerk-element="cl-label"],
+  .cl-fieldLabel,
+  [data-clerk-element="cl-fieldLabel"] {
+    color: hsl(var(--foreground)) !important;
+    font-family: var(--font-heading) !important;
+    font-weight: 500 !important;
+  }
+
+  
+  .cl-headerTitle,
+  [data-clerk-element="cl-headerTitle"] {
+    font-family: var(--font-heading) !important;
+    font-weight: 700 !important;
+    color: hsl(var(--foreground)) !important;
+  }
+
+  .cl-headerSubtitle,
+  [data-clerk-element="cl-headerSubtitle"] {
+    color: hsl(var(--muted-foreground)) !important;
+  }
+
+  
+  .cl-link,
+  [data-clerk-element="cl-link"],
+  .cl-footerActionLink,
+  [data-clerk-element="cl-footerActionLink"] {
+    color: hsl(var(--primary)) !important;
+    font-family: var(--font-heading) !important;
+  }
+
+  .cl-link:hover,
+  [data-clerk-element="cl-link"]:hover,
+  .cl-footerActionLink:hover,
+  [data-clerk-element="cl-footerActionLink"]:hover {
+    color: hsl(84, 81%, 50%) !important;
+  }
+
+  
+  .cl-socialButtonsBlockButton,
+  [data-clerk-element="cl-socialButtonsBlockButton"] {
+    background-color: hsl(var(--card)) !important;
+    border-color: hsl(var(--border)) !important;
+    color: hsl(var(--foreground)) !important;
+    font-family: var(--font-heading) !important;
+    border-radius: var(--radius) !important;
+  }
+
+  .cl-socialButtonsBlockButton:hover,
+  [data-clerk-element="cl-socialButtonsBlockButton"]:hover {
+    background-color: hsl(var(--accent)) !important;
+    border-color: hsl(var(--primary)) !important;
+  }
+
+  
+  .cl-otpCodeFieldInput,
+  [data-clerk-element="cl-otpCodeFieldInput"],
+  .cl-otpCodeField,
+  [data-clerk-element="cl-otpCodeField"],
+  input[class*="otp"],
+  input[data-clerk-element*="otp"] {
+    border-radius: var(--radius) !important;
+    background-color: hsl(var(--card)) !important;
+    border-color: hsl(var(--border)) !important;
+    color: hsl(var(--foreground)) !important;
+  }
+
+  
+  .cl-formField,
+  [data-clerk-element="cl-formField"],
+  .cl-formFieldRow,
+  [data-clerk-element="cl-formFieldRow"] {
+    border-radius: var(--radius) !important;
+  }
+
+  
+  .cl-modalContent *,
+  [data-clerk-element="cl-modalContent"] * {
+    border-radius: inherit !important;
+  }
+
+  
+  .cl-header,
+  [data-clerk-element="cl-header"],
+  .cl-footer,
+  [data-clerk-element="cl-footer"] {
+    border-radius: inherit !important;
+  }
+
+  
+  .cl-alertText,
+  [data-clerk-element="cl-alertText"],
+  .cl-fieldErrorText,
+  [data-clerk-element="cl-fieldErrorText"] {
+    color: hsl(var(--destructive)) !important;
+  }
+
+  
+  .cl-dividerLine,
+  [data-clerk-element="cl-dividerLine"] {
+    background-color: hsl(var(--border)) !important;
+  }
+
+  .cl-dividerText,
+  [data-clerk-element="cl-dividerText"] {
+    color: hsl(var(--muted-foreground)) !important;
+  }
+
+  
+  .dark .cl-card,
+  .dark [data-clerk-element="cl-card"] {
+    background-color: hsl(var(--card)) !important;
+    border-color: hsl(var(--border)) !important;
+  }
+
+  .dark .cl-input,
+  .dark [data-clerk-element="cl-input"] {
+    background-color: hsl(var(--card)) !important;
+    color: hsl(var(--foreground)) !important;
+  }
+
+  
+  *[aria-label*="Clerk"],
+  *[title*="Clerk"] {
+    display: none !important;
+  }
+
+  
+  [class*="cl-poweredBy"],
+  [class*="cl-logo"],
+  [id*="clerk-logo"],
+  [id*="clerk-powered"] {
+    display: none !important;
+    visibility: hidden !important;
+    opacity: 0 !important;
+    height: 0 !important;
+    width: 0 !important;
+    overflow: hidden !important;
+  }
+}
